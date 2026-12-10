@@ -1,0 +1,13 @@
+# Single source of truth for the sanoid/syncoid version axis.
+#
+# sanoid is pure Perl and ships as an opt-in systemd-sysext with its own Perl
+# interpreter and the two CPAN modules it needs that FSDK lacks. The tarball
+# sha256 values live next to the sources in elements/zfs/sanoid.bst.
+#
+#   %{sanoid-version}   upstream release (tag v<version>)   2.3.0
+#
+# Included by:
+#   elements/zfs/sanoid.bst       -> release tarball URL
+#   elements/oci/sanoid-sysext.bst -> sysext asset name
+variables:
+  sanoid-version: "2.3.0"

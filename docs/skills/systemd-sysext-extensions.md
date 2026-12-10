@@ -133,6 +133,18 @@ upstream Tailscale VPN daemon and CLI tool. Units are opt-in and disabled by
 `80-tailscale.preset`; an operator or Ignition profile enables `tailscaled.service`
 once merged.
 
+The optional **sanoid** system extension (`oci/sanoid-sysext.bst`,
+`sanoid_<image-version>.raw`, sysupdate feature `sanoid`) provides sanoid
+(policy-driven ZFS snapshots), syncoid (`zfs send`/`receive` replication,
+over the base image's `ssh`) and findoid, with its own Perl interpreter
+(the base image has none). It drives `zfs`/`zpool`, so merge the `zfs`
+sysext too. `/etc/sanoid/sanoid.defaults.conf` is a tmpfiles.d link to the
+shipped copy; write `/etc/sanoid/sanoid.conf` (example in
+`/usr/share/sanoid/sanoid.conf.example`), then
+`systemctl enable --now sanoid.timer` (disabled by `80-sanoid.preset`).
+`pv`, `mbuffer` and `lzop` are not shipped: syncoid runs without progress
+or buffering, and `--compress=zstd-fast` or `none` replaces the lzo default.
+
 The optional **NetBird** system extension (`oci/netbird-sysext.bst`,
 `netbird_<image-version>.raw`, sysupdate feature `netbird`) provides the
 upstream NetBird VPN daemon and CLI tool. Units are opt-in and disabled by
