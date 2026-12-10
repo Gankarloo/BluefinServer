@@ -139,7 +139,8 @@ The optional **sanoid** system extension (`oci/sanoid-sysext.bst`,
 over the base image's `ssh`) and findoid, with its own Perl interpreter
 (the base image has none). It drives `zfs`/`zpool`, so merge the `zfs`
 sysext too. `/etc/sanoid/sanoid.defaults.conf` is a tmpfiles.d link to the
-shipped copy; write `/etc/sanoid/sanoid.conf` (example in
+shipped copy, which the sanoid units create (run
+`systemd-tmpfiles --create sanoid.conf` before using sanoid by hand); write `/etc/sanoid/sanoid.conf` (example in
 `/usr/share/sanoid/sanoid.conf.example`), then
 `systemctl enable --now sanoid.timer` (disabled by `80-sanoid.preset`).
 `pv`, `mbuffer` and `lzop` are not shipped: syncoid runs without progress

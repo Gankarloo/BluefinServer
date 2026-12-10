@@ -13,7 +13,9 @@ description: |
   Units are upstream's packages/debian ones with /usr/sbin rewritten to
   /usr/bin. sanoid reads sanoid.defaults.conf from its configdir
   (/etc/sanoid), which a sysext cannot provide, so the shipped copy lives in
-  /usr/share/sanoid and a tmpfiles.d link points /etc/sanoid at it.
+  /usr/share/sanoid and a tmpfiles.d link points /etc/sanoid at it. The
+  services apply that tmpfiles.d snippet themselves: systemd-tmpfiles-setup
+  runs before the sysext merges.
 
   No runtime `depends:` on purpose: oci/sanoid-sysext.bst stages this
   artifact at a private location, and a runtime dependency would be staged
@@ -73,6 +75,14 @@ config:
       sanoid/packages/debian/sanoid.service sanoid/packages/debian/sanoid.timer
     install -m 0644 sanoid/packages/debian/sanoid.sanoid-prune.service "${unitdir}/sanoid-prune.service"
     sed -i 's|/usr/sbin/|%{bindir}/|g' "${unitdir}"/sanoid*.service
+    # systemd-tmpfiles-setup runs before the sysext merges, so the units seed
+    # /etc/sanoid themselves (as OpenZFS's zfs-zed.service does).
+    sed -i '/^\[Service\]$/a ExecStartPre=-%{bindir}/systemd-tmpfiles --create sanoid.conf' \
+      "${unitdir}"/sanoid*.service
+    if [ "$(grep -c '^ExecStartPre=.*systemd-tmpfiles --create sanoid.conf$' "${unitdir}"/sanoid*.service | grep -c ':1$')" -ne 2 ]; then
+      echo "ERROR: expected one tmpfiles ExecStartPre= in each sanoid service" >&2
+      exit 1
+    fi
     if grep -q /usr/sbin "${unitdir}"/sanoid*; then
       echo "ERROR: a sanoid unit still names /usr/sbin" >&2
       exit 1
