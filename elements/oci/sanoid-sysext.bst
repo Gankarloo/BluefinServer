@@ -7,7 +7,8 @@ description: |
   from zfs/sanoid.bst, plus the Perl interpreter and its library tree from
   freedesktop-sdk.bst:components/perl.bst (the base image has no Perl).
   Only Perl's own files are copied: its runtime dependencies (glibc,
-  libxcrypt, ...) are in the base image.
+  libxcrypt, ...) are in the base image. mbuffer and pv, which syncoid uses
+  when present, come from zfs/syncoid-helpers.bst.
 
   The tools drive the zfs and zpool commands, so they are useful only with
   the zfs sysext merged too. Units ship disabled (80-sanoid.preset); an
@@ -30,6 +31,9 @@ build-depends:
 - filename: zfs/sanoid.bst
   config:
     location: /sanoid
+- filename: zfs/syncoid-helpers.bst
+  config:
+    location: /syncoid-helpers
 
 sources:
 - kind: local
@@ -60,6 +64,7 @@ config:
 
     # sanoid.bst has no runtime dependencies, so its staged tree is its own.
     cp -a /sanoid%{prefix}/. "sysext%{prefix}/"
+    cp -a /syncoid-helpers%{bindir}/mbuffer /syncoid-helpers%{bindir}/pv "sysext%{bindir}/"
     install -D -m 0644 sysext-src/80-sanoid.preset \
       "sysext%{indep-libdir}/systemd/system-preset/80-sanoid.preset"
 
@@ -70,6 +75,7 @@ config:
     unexpected="$(cd sysext && find . -mindepth 1 \( -type f -o -type l \) \
       ! -path './usr/bin/perl' ! -path './usr/bin/perl5.*' \
       ! -path './usr/bin/sanoid' ! -path './usr/bin/syncoid' ! -path './usr/bin/findoid' \
+      ! -path './usr/bin/mbuffer' ! -path './usr/bin/pv' \
       ! -path './usr/lib/perl5/*' ! -path './usr/share/sanoid/*' \
       ! -path './usr/lib/systemd/system/sanoid*' \
       ! -path './usr/lib/systemd/system-preset/80-sanoid.preset' \

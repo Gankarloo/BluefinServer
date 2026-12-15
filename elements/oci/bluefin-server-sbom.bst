@@ -44,6 +44,7 @@ build-depends:
 - zfs/openzfs.bst
 - oci/sanoid-sysext.bst
 - zfs/sanoid.bst
+- zfs/syncoid-helpers.bst
 - oci/nvidia-open-595-sysext.bst
 - nvidia/nvidia-open-595.bst
 - oci/nvidia-container-toolkit-sysext.bst

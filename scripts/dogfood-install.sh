@@ -22,7 +22,8 @@
 # DOGFOOD_SYSEXT is a comma-separated list of zfs (the default), nvidia and
 # sanoid. sanoid (which needs zfs) enables the "sanoid" feature; on every
 # disk boot that merged it, sanoid.service must snapshot a file-backed pool
-# with the shipped defaults, syncoid must replicate the dataset and
+# with the shipped defaults, syncoid must replicate the dataset (finding
+# the sysext's mbuffer and pv) and
 # sanoid-prune.service must delete a snapshot the policy no longer keeps.
 # nvidia enables the "nvidia-open-595" feature plus the NVIDIA Container
 # Toolkit component and its activation unit; after the update and after the
@@ -138,7 +139,7 @@ if [ -e "/usr/lib/extension-release.d/extension-release.sanoid_${iv}" ]; then
     echo "PROBE sanoid=$(systemctl show -P Result sanoid.service) defaults=$(readlink /etc/sanoid/sanoid.defaults.conf) snaps=$(zfs list -H -t snapshot -o name -r dogfood/src | grep -c '@autosnap_')"
     journalctl -b -o cat --no-pager -u sanoid.service | tail -n 5 | sed 's/^/PROBE-LOG sanoid: /'
     rc=0; syncoid dogfood/src dogfood/dst > /run/syncoid.log 2>&1 || rc=$?
-    echo "PROBE syncoid=${rc} copy=$(cat "${mnt}/dst/file" 2>/dev/null)"
+    echo "PROBE syncoid=${rc} copy=$(cat "${mnt}/dst/file" 2>/dev/null) missing-helpers=$(grep -cE '(mbuffer|pv) not available' /run/syncoid.log)"
     tail -n 5 /run/syncoid.log | sed 's/^/PROBE-LOG syncoid: /'
     # Result= is also "success" for a unit that never ran, so make pruning
     # delete something: let the run that sanoid.service pulled in finish, then
@@ -200,7 +201,7 @@ sysext_active() {
     if [ "${want_sanoid}" = 1 ]; then
         grep -q "PROBE sanoid-timer=disabled" "${log}"
         grep -Eq "PROBE sanoid=success defaults=/usr/share/sanoid/sanoid.defaults.conf snaps=[1-9]" "${log}"
-        grep -q "PROBE syncoid=0 copy=dogfood-data" "${log}"
+        grep -q "PROBE syncoid=0 copy=dogfood-data missing-helpers=0" "${log}"
         grep -q "PROBE sanoid-prune=success hourly,daily=1,1->0,1" "${log}"
     fi
     [ "${want_nvidia}" = 1 ] || return 0
