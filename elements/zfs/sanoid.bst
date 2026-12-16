@@ -35,9 +35,9 @@ variables:
   strip-binaries: ""
 
 sources:
-- kind: tar
-  url: github:jimsalterjrs/sanoid/archive/v%{sanoid-version}.tar.gz
-  ref: 1d8735a271a34ec87ea46313a66f6f20bd38b583886924574d3c1f72ea173620
+- kind: git_repo
+  url: github:jimsalterjrs/sanoid.git
+  ref: "v%{sanoid-version}-0-g%{sanoid-commit}"
   directory: sanoid
 - kind: tar
   url: cpan:S/SH/SHLOMIF/Config-IniFiles-3.003000.tar.gz

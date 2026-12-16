@@ -836,8 +836,8 @@ class Remote:
         listing = "".join(f"{sha}\t{name}\n" for name, sha in self.refs[url].items() if name in patterns)
         return subprocess.CompletedProcess(command, 0, listing, "")
 
-    def tag(self, tag: str, commit: str, annotated: bool = True) -> None:
-        refs = self.refs.setdefault(CTK_GIT, {})
+    def tag(self, tag: str, commit: str, annotated: bool = True, url: str = CTK_GIT) -> None:
+        refs = self.refs.setdefault(url, {})
         if annotated:
             refs[f"refs/tags/{tag}"] = sha(tag.encode())[:40]
             refs[f"refs/tags/{tag}^{{}}"] = commit
@@ -973,6 +973,98 @@ def test_real_toolkit_element_pins_the_include_atoms():
     (pin,) = component.pins(tree)
     assert (pin.path, pin.key, pin.url) == ("include/nvidia-container-toolkit.yml", "nvidia-container-toolkit-commit", CTK_GIT)
     assert pin.sums == f"https://api.github.com/repos/{CTK_REPO}/commits/refs/tags/v{component.current(tree)}"
+
+
+SANOID_REPO = "jimsalterjrs/sanoid"
+SANOID_GIT = f"https://github.com/{SANOID_REPO}.git"
+SANOID_INCLUDE = "include/sanoid.yml"
+SANOID_ELEMENT = "elements/zfs/sanoid.bst"
+SANOID_PIN = sha(b"sanoid-2.3.0")[:40]
+SANOID_FILES = {
+    SANOID_INCLUDE: f"""variables:
+  sanoid-version: "2.3.0"
+  sanoid-commit: "{SANOID_PIN}"
+  mbuffer-version: "20261024"
+""",
+    SANOID_ELEMENT: f"""kind: manual
+
+(@):
+- include/sanoid.yml
+
+sources:
+- kind: git_repo
+  url: github:{SANOID_REPO}.git
+  ref: "v%{{sanoid-version}}-0-g%{{sanoid-commit}}"
+  directory: sanoid
+- kind: tar
+  url: cpan:D/DA/DAGOLDEN/Capture-Tiny-0.50.tar.gz
+  ref: {sha(b"capture-tiny")}
+  directory: capture-tiny
+""",
+}
+
+
+@pytest.fixture
+def sanoid(repo, upstream, monkeypatch):
+    for path, text in SANOID_FILES.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text, encoding="utf-8")
+    aliases = repo / "include/aliases.yml"
+    aliases.write_text(aliases.read_text() + "  cpan: https://cpan.metacpan.org/authors/id/\n", encoding="utf-8")
+    monkeypatch.setattr(track, "COMPONENTS", {"sanoid": track.COMPONENTS["sanoid"]})
+    remote = Remote()
+    monkeypatch.setattr(subprocess, "run", remote.run)
+    return remote
+
+
+def test_sanoid_proposes_the_newest_patch_although_its_releases_have_no_assets(repo, upstream, sanoid):
+    upstream.releases(SANOID_REPO, [
+        release("v2.4.0"),
+        release("v2.3.3", prerelease=True),
+        release("v2.3.2"),
+        release("v2.3.0"),
+        release("v2.2.0"),
+    ])
+    assert newest("sanoid", repo) == "2.3.2"
+
+
+def test_sanoid_apply_moves_only_the_version_and_its_commit(repo, upstream, sanoid, capsys):
+    upstream.releases(SANOID_REPO, [release("v2.3.1"), release("v2.3.0")])
+    api = f"https://api.github.com/repos/{SANOID_REPO}/commits/refs/tags/v2.3.1"
+    upstream.files[api] = json.dumps({"sha": commit(1)}).encode()
+    sanoid.tag("v2.3.1", commit(1), annotated=False, url=SANOID_GIT)
+    before = snapshot(repo, SANOID_FILES)
+
+    assert track.main(["apply", "sanoid"], root=repo) == 0
+
+    assert changed_lines(before, repo) == {
+        SANOID_INCLUDE: [
+            ('  sanoid-version: "2.3.0"', '  sanoid-version: "2.3.1"'),
+            (f'  sanoid-commit: "{SANOID_PIN}"', f'  sanoid-commit: "{commit(1)}"'),
+        ],
+    }
+    assert capsys.readouterr().out.split() == [SANOID_INCLUDE]
+
+
+def test_sanoid_commit_the_git_remote_disputes_writes_nothing(repo, upstream, sanoid, capsys):
+    upstream.releases(SANOID_REPO, [release("v2.3.1")])
+    api = f"https://api.github.com/repos/{SANOID_REPO}/commits/refs/tags/v2.3.1"
+    upstream.files[api] = json.dumps({"sha": commit(1)}).encode()
+    sanoid.tag("v2.3.1", commit(2), annotated=False, url=SANOID_GIT)
+    before = snapshot(repo, SANOID_FILES)
+
+    assert track.main(["apply", "sanoid"], root=repo) == 1
+
+    assert snapshot(repo, SANOID_FILES) == before
+    assert f"the git remote {SANOID_GIT} says {commit(2)}" in capsys.readouterr().err
+
+
+def test_real_sanoid_element_pins_the_include_atoms():
+    tree = track.Tree(ROOT)
+    component = track.COMPONENTS["sanoid"]
+    (pin,) = component.pins(tree)
+    assert (pin.path, pin.key, pin.url) == (SANOID_INCLUDE, "sanoid-commit", SANOID_GIT)
+    assert pin.sums == f"https://api.github.com/repos/{SANOID_REPO}/commits/refs/tags/v{component.current(tree)}"
 
 
 IANA_REPO = "Mic92/iana-etc"

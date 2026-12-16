@@ -20,6 +20,8 @@ BuildStream source ref.
   nvidia-container-toolkit
                    include/nvidia-container-toolkit.yml     the release tag's commit   nvidia-container-toolkit-
                    nvidia-container-toolkit-version                                    commit in the same include
+  sanoid           include/sanoid.yml sanoid-version        the release tag's commit   sanoid-commit in the same
+                                                                                       include
   iana-etc         elements/bluefin-server/iana-etc.bst     iana-etc-<date>.tar.gz     ref: in the same element
                    iana-etc-version
   tailscale        include/tailscale.yml                    tailscale_<version>_       tailscale-x86-64-sha256 and
@@ -40,7 +42,8 @@ x86_64 only, and its sha256 is an atom next to its version, which the
 element's `ref:` reads. The NVIDIA Container Toolkit is built from source
 fetched with git, and NVIDIA publishes no checksum for any archive of it, so
 its pin is the release tag's commit instead of a sha256
-(GitTagComponent). iana-etc (/etc/protocols and /etc/services) is a data
+(GitTagComponent). sanoid publishes no checksum either and is pinned the same
+way. iana-etc (/etc/protocols and /etc/services) is a data
 snapshot tagged with its date, so it has no series: every newer release is
 proposed (SnapshotComponent). Tailscale's tarballs come from pkgs.tailscale.com
 with a bare-digest `.sha256` next to each; its two sha256 atoms sit next to the
@@ -844,6 +847,8 @@ COMPONENTS: dict[str, Component] = {
         GitTagComponent("nvidia-container-toolkit", "NVIDIA/nvidia-container-toolkit",
                         include="include/nvidia-container-toolkit.yml",
                         element="elements/nvidia/nvidia-container-toolkit.bst"),
+        GitTagComponent("sanoid", "jimsalterjrs/sanoid", include="include/sanoid.yml",
+                        element="elements/zfs/sanoid.bst"),
         TailscaleComponent(),
         NetBirdComponent(),
         OrasComponent(),
