@@ -173,3 +173,39 @@ def test_the_image_directory_is_required(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert "usage:" in result.stderr
+
+
+def test_the_sanoid_data_disk_never_takes_the_install_target() -> None:
+    # The install probe writes the OS to /dev/vdb by name, on a netboot. QEMU
+    # numbers the data disk's -device ahead of the if=virtio disks, so it must
+    # only be attached on disk boots, which find their disks by label.
+    text = DISKLESS.read_text(encoding="utf-8")
+    assert 'if [ -n "${DOGFOOD_DATA_DISK:-}" ] && [ "${boot}" = disk ]; then' in text
+    assert "/dev/vdb" not in TEXT.split('cat > "${state}/disk.probe"', 1)[1]
+    # The probe finds it by the serial the harness gives it.
+    serial = re.search(r"serial=(dogfood-data)\)", text)
+    assert serial and f"/dev/disk/by-id/virtio-{serial[1]}" in TEXT
+
+
+def test_the_asserted_backup_delegation_is_the_one_the_probe_grants() -> None:
+    # `zfs allow` prints a user's permissions sorted and comma-joined; the
+    # check compares that line with a literal.
+    granted = re.search(r"zfs allow -u backup (\S+) dogfood/src", TEXT)
+    asserted = re.search(r"perms=([a-z,]+)\" \"\$\{log\}\"", TEXT)
+    assert granted and asserted
+    assert ",".join(sorted(granted[1].split(","))) == asserted[1]
+
+
+def test_the_release_without_sanoid_drops_only_the_sanoid_image() -> None:
+    # The re-signed SHA256SUMS of the set without sanoid must still list
+    # everything else, or sysupdate would refuse it for another reason.
+    pattern = re.search(r"grep -Ev '([^']+)' \"\$\{broken\}/SHA256SUMS\"", TEXT)
+    assert pattern
+    drop = re.compile(pattern[1].replace("\\\\", "\\"))
+    sums = [
+        "0" * 64 + " *sanoid_1.1.2.raw.zst",
+        "1" * 64 + " *zfs_1.1.2.raw.zst",
+        "2" * 64 + " *bluefin-server-1.1.2.efi",
+        "3" * 64 + "  sanoid_1.1.2.raw.zst",
+    ]
+    assert [line for line in sums if not drop.search(line)] == sums[1:3]

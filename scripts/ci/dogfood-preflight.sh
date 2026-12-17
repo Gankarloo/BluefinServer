@@ -32,6 +32,7 @@ not_on_host=(
     veritysetup                  # dogfood-diskless.sh's guest probe
     gpgv                         # a log prefix that probe filters out
     mkfs.xfs                     # DOGFOOD_TARGET=xfs only, which CI does not run
+    zstd                         # dogfood-install.sh's sanoid guest probe (syncoid --compress)
 )
 watch='\b(qemu-[a-z0-9_-]+|m(copy|dir|type|md|format|del)|bsdtar|sgdisk|sfdisk|mkfs\.[a-z0-9]+|mkswap|blkid|losetup|veritysetup|cryptsetup|objcopy|ukify|zstd|cpio|gpg[a-z]*|openssl|python3|sha256sum|socat|curl|swtpm|jq)\b'
 

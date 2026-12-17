@@ -1,7 +1,7 @@
 # patches/
 
 `patch_queue` sources apply every file in a directory, in file name order,
-on top of the junction they belong to. `just validate` fails if one no longer
+on top of the junction or source they belong to. `just validate` fails if one no longer
 applies.
 
 ## freedesktop-sdk/
@@ -24,3 +24,11 @@ gobject-introspection-base, gdk-pixbuf and appstream) were removed with FSDK's
 `components/os-release.bst` from `elements/base/base-stack.bst`: that element
 was the only path that pulled those four components into the graph. If a new
 dependency brings them back, recover the patches from git history.
+
+## sanoid/
+
+Applied to the sanoid release tag in `elements/zfs/sanoid.bst`.
+
+| Patch | Why | Upstream status | Drop when |
+|---|---|---|---|
+| `0001-fixed-file-handle-conflict.patch` | `addcachedsnapshots` wrote the snapshot cache through the global filehandle `FH`, which `getchilddatasets` reopens and closes when the dataset cache lacks the parent. Every later cache line was lost ("print() on closed filehandle FH"), so the children of a `recursive = zfs` section were pruned only after the cache expired. Unchanged upstream commit `efd52f4`; it also prints each child snapshot to stdout. | Merged upstream (jimsalterjrs/sanoid#1023), not in v2.3.0. | A sanoid release contains it (the patch then no longer applies and the build fails). |

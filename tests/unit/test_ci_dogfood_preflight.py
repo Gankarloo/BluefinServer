@@ -90,10 +90,10 @@ def test_a_tool_new_to_the_dogfood_scripts_fails_until_listed(tmp_path: Path) ->
     (repo / "scripts" / "ci").mkdir(parents=True)
     shutil.copy(SCRIPT, repo / "scripts" / "ci")
     (repo / "scripts" / "ci" / "boot-test.sh").write_text("bash scripts/dogfood-a.sh\n")
-    (repo / "scripts" / "dogfood-a.sh").write_text('# zstd in a comment is not a call\nbash "${here}/dogfood-b.sh"\n')
-    (repo / "scripts" / "dogfood-b.sh").write_text("zstd -d image.raw.zst\nmcopy -o x ::/y\n")
+    (repo / "scripts" / "dogfood-a.sh").write_text('# bsdtar in a comment is not a call\nbash "${here}/dogfood-b.sh"\n')
+    (repo / "scripts" / "dogfood-b.sh").write_text("bsdtar -xf image.tar\nmcopy -o x ::/y\n")
     out = preflight(runner(tmp_path), repo / "scripts" / "ci" / "dogfood-preflight.sh")
     assert out.returncode == 1
     assert out.stdout.splitlines()[0] == "Scanned: dogfood-a.sh dogfood-b.sh"
     errors = [line for line in out.stdout.splitlines() if line.startswith("::error")]
-    assert len(errors) == 1 and "the dogfood scripts run zstd, which is in neither" in errors[0]
+    assert len(errors) == 1 and "the dogfood scripts run bsdtar, which is in neither" in errors[0]
