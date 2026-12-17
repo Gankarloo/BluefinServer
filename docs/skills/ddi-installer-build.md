@@ -212,6 +212,8 @@ Useful environment variables:
 - `DOGFOOD_CREDS=<dir>` — pass every file in `<dir>` as a system credential
   named after the file (SMBIOS type 11).
 - `DOGFOOD_STATE_DISK=<file>` — attach a persistent second disk (`/dev/vdb`).
+- `DOGFOOD_DATA_DISK=<file>` — on disk boots, attach one more persistent disk
+  (`/dev/disk/by-id/virtio-dogfood-data`, created at 1G if missing).
 - `DOGFOOD_VARS=<file>` — persistent UEFI variable store (keeps enrolled keys
   across runs).
 - `DOGFOOD_BOOT=disk` — boot `DOGFOOD_STATE_DISK` instead of the netboot ESP.
@@ -273,9 +275,11 @@ units skipped (no GPU in QEMU), `bluefin-sysext-modules nvidia` must load the
 signed modules as far as the driver's `No NVIDIA GPU found`, and the toolkit
 must be fetched and merged. `DOGFOOD_SYSEXT=zfs,nvidia` enables both features
 and asserts both sets, with the `zfs` module loaded. `DOGFOOD_SYSEXT=zfs,sanoid`
-adds the `sanoid` feature: on each updated boot `sanoid.service` must snapshot a
-file-backed pool, `syncoid` must replicate it and `sanoid-prune.service` must
-delete an expired snapshot.
+adds the `sanoid` feature and a data disk: a pool on it must survive every
+update and the rollback, be snapshotted and pruned atomically across children,
+be pulled over SSH by a non-root `backup` user and restored; the timer's boot
+run must wait for the pool import; and, with `<broken-dir>`, a release without
+the sanoid image must be held back (the full list is in the script's header).
 `just dogfood-install <next-dir> <broken-dir>` runs the whole sequence.
 `DOGFOOD_BROKEN=slot` (default) corrupts the updated usr slot, so the initrd
 fails. `DOGFOOD_BROKEN=unit` adds a unit that fails on `<broken-dir>`'s version

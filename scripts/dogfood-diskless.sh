@@ -20,6 +20,9 @@
 #   DOGFOOD_IGNITION=<file>    pass an Ignition config as the ignition.config credential
 #   DOGFOOD_CREDS=<dir>        pass every file in <dir> as a system credential named after it
 #   DOGFOOD_STATE_DISK=<file>  attach a persistent second disk (/dev/vdb), created if missing
+#   DOGFOOD_DATA_DISK=<file>   with DOGFOOD_BOOT=disk, attach one more persistent disk,
+#                              serial dogfood-data (/dev/disk/by-id/virtio-dogfood-data),
+#                              created (1G) if missing
 #   DOGFOOD_EXTRA_PROBE=<file> shell snippet appended to the in-guest probe
 #   DOGFOOD_PROBE_LOG=<file>   write the probe's output there while it runs (default: a
 #                              temporary file), for a caller that reacts to it
@@ -198,6 +201,14 @@ fi
 if [ -n "${DOGFOOD_STATE_DISK:-}" ]; then
     [ -f "${DOGFOOD_STATE_DISK}" ] || truncate -s 8G "${DOGFOOD_STATE_DISK}"
     qemu+=(-drive "if=virtio,format=raw,file=${DOGFOOD_STATE_DISK}")
+fi
+# Disk boots only: QEMU numbers this -device disk ahead of the if=virtio ones,
+# which would take the name /dev/vdb from the install target of a netboot.
+if [ -n "${DOGFOOD_DATA_DISK:-}" ] && [ "${boot}" = disk ]; then
+    [ -f "${DOGFOOD_DATA_DISK}" ] || truncate -s 1G "${DOGFOOD_DATA_DISK}"
+    # shellcheck disable=SC2054 # commas belong to the QEMU options
+    qemu+=(-drive "if=none,id=data,format=raw,file=${DOGFOOD_DATA_DISK}"
+           -device virtio-blk-pci,drive=data,serial=dogfood-data)
 fi
 if [ -n "${DOGFOOD_IGNITION:-}" ]; then
     qemu+=(-smbios "$(cred ignition.config "${DOGFOOD_IGNITION}")")
