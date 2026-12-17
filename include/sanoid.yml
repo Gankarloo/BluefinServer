@@ -1,7 +1,7 @@
 # Single source of truth for the sanoid/syncoid version axis.
 #
-# sanoid is pure Perl and ships as an opt-in systemd-sysext with its own Perl
-# interpreter and the two CPAN modules it needs that FSDK lacks. Upstream
+# sanoid is pure Perl and ships as an opt-in systemd-sysext with the two CPAN
+# modules it needs that FSDK lacks; the base image provides Perl itself. Upstream
 # publishes no checksums, so elements/zfs/sanoid.bst fetches the release tag
 # with git and its `ref:` reads both sanoid atoms;
 # .github/scripts/track-binaries.py moves them together. The other sources are

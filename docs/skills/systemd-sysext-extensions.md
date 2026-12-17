@@ -136,9 +136,9 @@ once merged.
 The optional **sanoid** system extension (`oci/sanoid-sysext.bst`,
 `sanoid_<image-version>.raw`, sysupdate feature `sanoid`) provides sanoid
 (policy-driven ZFS snapshots), syncoid (`zfs send`/`receive` replication,
-over the base image's `ssh`) and findoid, with its own Perl interpreter
-(the base image has none). It drives `zfs`/`zpool`, so merge the `zfs`
-sysext too. `/etc/sanoid/sanoid.defaults.conf` is a tmpfiles.d link to the
+over the base image's `ssh`) and findoid, plus the two CPAN modules they
+need; the Perl interpreter is the base image's. It drives `zfs`/`zpool`, so
+merge the `zfs` sysext too. `/etc/sanoid/sanoid.defaults.conf` is a tmpfiles.d link to the
 shipped copy, which the sanoid units create (run
 `systemd-tmpfiles --create sanoid.conf` before using sanoid by hand); write
 `/etc/sanoid/sanoid.conf` (example in

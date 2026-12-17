@@ -4,11 +4,12 @@ description: |
 
   Output: sanoid_<image-version>.raw.zst and SHA256SUMS. Contents: sanoid,
   syncoid and findoid with their units, tmpfiles.d and the two CPAN modules
-  from zfs/sanoid.bst, plus the Perl interpreter and its library tree from
-  freedesktop-sdk.bst:components/perl.bst (the base image has no Perl).
-  Only Perl's own files are copied: its runtime dependencies (glibc,
-  libxcrypt, ...) are in the base image. mbuffer and pv, which syncoid uses
-  when present, come from zfs/syncoid-helpers.bst.
+  (in Perl's vendorlib) from zfs/sanoid.bst. The Perl interpreter and its
+  core modules are not shipped: the base image already carries
+  freedesktop-sdk.bst:components/perl.bst, and this sysext is locked to the
+  image it was built with (the QEMU sanoid check runs the tools on it).
+  mbuffer and pv, which syncoid uses when present, come from
+  zfs/syncoid-helpers.bst.
 
   The tools drive the zfs and zpool commands, so they are useful only with
   the zfs sysext merged too. Units ship disabled (80-sanoid.preset); an
@@ -25,9 +26,6 @@ build-depends:
 - freedesktop-sdk.bst:components/erofs-utils.bst
 - freedesktop-sdk.bst:components/findutils.bst
 - freedesktop-sdk.bst:components/zstd.bst
-- filename: freedesktop-sdk.bst:components/perl.bst
-  config:
-    location: /perl
 - filename: zfs/sanoid.bst
   config:
     location: /sanoid
@@ -54,14 +52,6 @@ config:
     set -euo pipefail
     mkdir -p "sysext%{bindir}" "sysext%{indep-libdir}"
 
-    # The interpreter and its library tree (core modules and libperl.so under
-    # archlib/CORE), without documentation or C headers.
-    cp -a /perl%{bindir}/perl /perl%{bindir}/perl5.* "sysext%{bindir}/"
-    cp -a "/perl%{indep-libdir}/perl5" "sysext%{indep-libdir}/"
-    find "sysext%{indep-libdir}/perl5" \
-      \( -name '*.pod' -o -name '*.h' -o -name '.packlist' \) -delete
-    rm -rf "sysext%{indep-libdir}/perl5"/*/pod
-
     # sanoid.bst has no runtime dependencies, so its staged tree is its own.
     cp -a /sanoid%{prefix}/. "sysext%{prefix}/"
     cp -a /syncoid-helpers%{bindir}/mbuffer /syncoid-helpers%{bindir}/pv "sysext%{bindir}/"
@@ -71,12 +61,12 @@ config:
   - |
     set -euo pipefail
     # Nothing outside this allow-list: anything else would shadow the base
-    # image (a staged runtime dependency of perl.bst leaking in, say).
+    # image (its own Perl, say). The CPAN modules stay under vendor_perl,
+    # which the base image's Perl searches but does not populate.
     unexpected="$(cd sysext && find . -mindepth 1 \( -type f -o -type l \) \
-      ! -path './usr/bin/perl' ! -path './usr/bin/perl5.*' \
       ! -path './usr/bin/sanoid' ! -path './usr/bin/syncoid' ! -path './usr/bin/findoid' \
       ! -path './usr/bin/mbuffer' ! -path './usr/bin/pv' \
-      ! -path './usr/lib/perl5/*' ! -path './usr/share/sanoid/*' \
+      ! -path './usr/lib/perl5/vendor_perl/*' ! -path './usr/share/sanoid/*' \
       ! -path './usr/lib/systemd/system/sanoid*' \
       ! -path './usr/lib/systemd/system-preset/80-sanoid.preset' \
       ! -path './usr/lib/tmpfiles.d/sanoid.conf')"

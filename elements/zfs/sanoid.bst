@@ -6,9 +6,9 @@ description: |
   and Capture::Tiny (sanoid, syncoid). Config::IniFiles' optional IO::Scalar
   (only for reading a config from a scalar reference) is left out.
 
-  The modules go to Perl's vendorlib; the Perl interpreter itself comes from
-  freedesktop-sdk.bst:components/perl.bst, which oci/sanoid-sysext.bst ships
-  next to this.
+  The modules go to Perl's vendorlib; the Perl interpreter and its core
+  modules come from the base image, which already carries
+  freedesktop-sdk.bst:components/perl.bst.
 
   Units are upstream's packages/debian ones with /usr/sbin rewritten to
   /usr/bin, and sanoid.timer installed into multi-user.target instead of
