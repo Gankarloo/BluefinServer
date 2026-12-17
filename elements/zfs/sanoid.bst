@@ -15,6 +15,10 @@ description: |
   timers.target: units a merged sysext enables are started at boot by
   bluefin-sysext-activate.service re-requesting multi-user.target, which
   does not reach timers.target's wants (it is already active by then).
+  Both services are also ordered after the ZFS import and mount units:
+  upstream orders them only after zfs.target, which OpenZFS reaches before
+  its module has loaded, so a run at boot (the timer's Persistent= catch-up)
+  found no pool, failed every snapshot, and sanoid still exited 0.
 
   sanoid reads sanoid.defaults.conf from its configdir (/etc/sanoid), which
   a sysext cannot provide, so the shipped copy lives in /usr/share/sanoid
@@ -86,6 +90,13 @@ config:
       "${unitdir}"/sanoid*.service
     if [ "$(grep -c '^ExecStartPre=.*systemd-tmpfiles --create sanoid.conf$' "${unitdir}"/sanoid*.service | grep -c ':1$')" -ne 2 ]; then
       echo "ERROR: expected one tmpfiles ExecStartPre= in each sanoid service" >&2
+      exit 1
+    fi
+    # zfs.target is reached before the pool import; wait for it and the mounts.
+    sed -i '/^\[Unit\]$/a After=zfs-import.target zfs-import-scan.service zfs-import-cache.service zfs-mount.service' \
+      "${unitdir}"/sanoid*.service
+    if [ "$(grep -c '^After=zfs-import.target zfs-import-scan.service zfs-import-cache.service zfs-mount.service$' "${unitdir}"/sanoid*.service | grep -c ':1$')" -ne 2 ]; then
+      echo "ERROR: expected the ZFS import/mount ordering in each sanoid service" >&2
       exit 1
     fi
     # bluefin-sysext-activate.service only re-requests multi-user.target.
