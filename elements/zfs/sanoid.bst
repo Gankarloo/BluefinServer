@@ -48,6 +48,10 @@ sources:
   url: github:jimsalterjrs/sanoid.git
   ref: "v%{sanoid-version}-0-g%{sanoid-commit}"
   directory: sanoid
+# Upstream fixes not yet in a release (patches/README.md).
+- kind: patch_queue
+  path: patches/sanoid
+  directory: sanoid
 - kind: tar
   url: cpan:S/SH/SHLOMIF/Config-IniFiles-3.003000.tar.gz
   ref: 4f6f8eb0c4efbc9398a0f1ef0c97fb7704eee4ccd90af1a31dda32854aa81164
