@@ -11,11 +11,16 @@ description: |
   next to this.
 
   Units are upstream's packages/debian ones with /usr/sbin rewritten to
-  /usr/bin. sanoid reads sanoid.defaults.conf from its configdir
-  (/etc/sanoid), which a sysext cannot provide, so the shipped copy lives in
-  /usr/share/sanoid and a tmpfiles.d link points /etc/sanoid at it. The
-  services apply that tmpfiles.d snippet themselves: systemd-tmpfiles-setup
-  runs before the sysext merges.
+  /usr/bin, and sanoid.timer installed into multi-user.target instead of
+  timers.target: units a merged sysext enables are started at boot by
+  bluefin-sysext-activate.service re-requesting multi-user.target, which
+  does not reach timers.target's wants (it is already active by then).
+
+  sanoid reads sanoid.defaults.conf from its configdir (/etc/sanoid), which
+  a sysext cannot provide, so the shipped copy lives in /usr/share/sanoid
+  and a tmpfiles.d link points /etc/sanoid at it. The services apply that
+  tmpfiles.d snippet themselves: systemd-tmpfiles-setup runs before the
+  sysext merges.
 
   No runtime `depends:` on purpose: oci/sanoid-sysext.bst stages this
   artifact at a private location, and a runtime dependency would be staged
@@ -81,6 +86,13 @@ config:
       "${unitdir}"/sanoid*.service
     if [ "$(grep -c '^ExecStartPre=.*systemd-tmpfiles --create sanoid.conf$' "${unitdir}"/sanoid*.service | grep -c ':1$')" -ne 2 ]; then
       echo "ERROR: expected one tmpfiles ExecStartPre= in each sanoid service" >&2
+      exit 1
+    fi
+    # bluefin-sysext-activate.service only re-requests multi-user.target.
+    sed -i 's|^WantedBy=timers.target$|WantedBy=multi-user.target|' "${unitdir}/sanoid.timer"
+    if ! grep -qx 'WantedBy=multi-user.target' "${unitdir}/sanoid.timer" \
+        || grep -q '^WantedBy=timers.target' "${unitdir}/sanoid.timer"; then
+      echo "ERROR: sanoid.timer must be WantedBy=multi-user.target only" >&2
       exit 1
     fi
     if grep -q /usr/sbin "${unitdir}"/sanoid*; then

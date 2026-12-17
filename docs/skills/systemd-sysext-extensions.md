@@ -143,7 +143,9 @@ shipped copy, which the sanoid units create (run
 `systemd-tmpfiles --create sanoid.conf` before using sanoid by hand); write
 `/etc/sanoid/sanoid.conf` (example in
 `/usr/share/sanoid/sanoid.conf.example`), then
-`systemctl enable --now sanoid.timer` (disabled by `80-sanoid.preset`).
+`systemctl enable --now sanoid.timer` (disabled by `80-sanoid.preset`;
+installed into `multi-user.target`, since `bluefin-sysext-activate.service`
+starts only that target's wants after the boot-time merge).
 It includes `mbuffer` and `pv` (`zfs/syncoid-helpers.bst`); over SSH, the other
 host needs its own `mbuffer` to buffer there. `lzop` is not shipped: pass
 `--compress=zstd-fast` or `none` instead of syncoid's lzo default.

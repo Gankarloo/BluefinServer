@@ -25,6 +25,9 @@
 # with the shipped defaults, syncoid must replicate the dataset (finding
 # the sysext's mbuffer and pv) and
 # sanoid-prune.service must delete a snapshot the policy no longer keeps.
+# The first such boot finds sanoid.timer preset-disabled and enables it; an
+# extra reboot of the updated disk must then find it enabled and running
+# (bluefin-sysext-activate.service starts what merged sysexts enable).
 # nvidia enables the "nvidia-open-595" feature plus the NVIDIA Container
 # Toolkit component and its activation unit; after the update and after the
 # rollback the driver sysext matching the booted version must be merged, its
@@ -134,7 +137,7 @@ if [ -e "/usr/lib/extension-release.d/extension-release.sanoid_${iv}" ]; then
     mkdir -p /etc/sanoid
     printf '[dogfood/src]\n\tuse_template = dogfood\n\n[template_dogfood]\n\tfrequently = 0\n\thourly = 2\n\tdaily = 1\n\tmonthly = 0\n\tyearly = 0\n\tautosnap = yes\n\tautoprune = yes\n' \
         > /etc/sanoid/sanoid.conf
-    echo "PROBE sanoid-timer=$(systemctl is-enabled sanoid.timer 2>&1)"
+    echo "PROBE sanoid-timer=$(systemctl is-enabled sanoid.timer 2>&1) $(systemctl is-active sanoid.timer 2>&1)"
     systemctl start sanoid.service || true
     echo "PROBE sanoid=$(systemctl show -P Result sanoid.service) defaults=$(readlink /etc/sanoid/sanoid.defaults.conf) snaps=$(zfs list -H -t snapshot -o name -r dogfood/src | grep -c '@autosnap_')"
     journalctl -b -o cat --no-pager -u sanoid.service | tail -n 5 | sed 's/^/PROBE-LOG sanoid: /'
@@ -154,6 +157,9 @@ if [ -e "/usr/lib/extension-release.d/extension-release.sanoid_${iv}" ]; then
     journalctl -b -o cat --no-pager -u sanoid-prune.service | tail -n 5 | sed 's/^/PROBE-LOG sanoid-prune: /'
     zpool destroy dogfood
     rm -rf "${pool}" "${mnt}" /etc/sanoid/sanoid.conf
+    # As an operator would; the next boot must start it. Without a config
+    # sanoid.service skips itself (ConditionFileNotEmpty=), so it cannot fail.
+    systemctl enable sanoid.timer 2>/dev/null
 fi
 EOF
 
@@ -199,7 +205,7 @@ sysext_active() {
         grep -q "PROBE zfs-module=loaded load=success" "${log}"
     fi
     if [ "${want_sanoid}" = 1 ]; then
-        grep -q "PROBE sanoid-timer=disabled" "${log}"
+        grep -Eq "PROBE sanoid-timer=(disabled inactive|enabled active)" "${log}"
         grep -Eq "PROBE sanoid=success defaults=/usr/share/sanoid/sanoid.defaults.conf snaps=[1-9]" "${log}"
         grep -q "PROBE syncoid=0 copy=dogfood-data missing-helpers=0" "${log}"
         grep -q "PROBE sanoid-prune=success hourly,daily=1,1->0,1" "${log}"
@@ -246,6 +252,15 @@ grep -q "PROBE os=bluefin-server ${new_ver}" "${state}/4-updated.log"
 sysext_active "${new_ver}" "${state}/4-updated.log"
 grep -q "PROBE health=active active bless=good" "${state}/4-updated.log"
 grep -q 'PROBE identity=ok hostname=dogfood-renamed static=dogfood-renamed ' "${state}/4-updated.log"
+if [ "${want_sanoid}" = 1 ]; then
+    grep -q "PROBE sanoid-timer=disabled inactive" "${state}/4-updated.log"
+    echo "==> reboot the updated disk: the sanoid.timer enabled last boot must run"
+    DOGFOOD_BOOT=disk run "${next}" "${state}/disk.probe" | tee "${state}/4-rebooted.log"
+    grep -q "PROBE os=bluefin-server ${new_ver}" "${state}/4-rebooted.log"
+    grep -q "PROBE sanoid-timer=enabled active" "${state}/4-rebooted.log"
+    sysext_active "${new_ver}" "${state}/4-rebooted.log"
+    grep -q "PROBE health=active active bless=clean" "${state}/4-rebooted.log"
+fi
 [ -n "${broken}" ] || { echo "PASS: installed, updated A->B and booted ${new_ver} with the ${features} sysext(s)"; exit 0; }
 
 # shellcheck disable=SC2012 # release file names have no odd characters
