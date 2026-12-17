@@ -19,7 +19,15 @@
 # preset-enabled timer starts, verify the signed SHA256SUMS and have the
 # optional "zfs" sysupdate feature enabled, so the ZFS sysext follows the OS
 # in lock-step and must still be active after the rollback.
-# DOGFOOD_SYSEXT is a comma-separated list of zfs (the default) and nvidia.
+# DOGFOOD_SYSEXT is a comma-separated list of zfs (the default), nvidia and
+# sanoid. sanoid (which needs zfs) enables the "sanoid" feature; on every
+# disk boot that merged it, sanoid.service must snapshot a file-backed pool
+# with the shipped defaults, syncoid must replicate the dataset (finding
+# the sysext's mbuffer and pv) and
+# sanoid-prune.service must delete a snapshot the policy no longer keeps.
+# The first such boot finds sanoid.timer preset-disabled and enables it; an
+# extra reboot of the updated disk must then find it enabled and running
+# (bluefin-sysext-activate.service starts what merged sysexts enable).
 # nvidia enables the "nvidia-open-595" feature plus the NVIDIA Container
 # Toolkit component and its activation unit; after the update and after the
 # rollback the driver sysext matching the booted version must be merged, its
@@ -31,7 +39,7 @@
 # a stand-in kubelet.service runs. Every disk boot has both update timers
 # enabled; a boot-counted UKI is blessed only after boot-complete.target,
 # which requires that no unit failed.
-# Usage: [DOGFOOD_BROKEN=slot|unit] [DOGFOOD_SYSEXT=zfs|nvidia|zfs,nvidia] dogfood-install.sh <dir> [<next-dir> [<broken-dir>]]
+# Usage: [DOGFOOD_BROKEN=slot|unit] [DOGFOOD_SYSEXT=zfs|nvidia|zfs,nvidia|zfs,sanoid] dogfood-install.sh <dir> [<next-dir> [<broken-dir>]]
 # <next-dir> and <broken-dir> are image sets with increasingly higher versions.
 # DOGFOOD_PORT (default 8765) is shared with dogfood-diskless.sh's server.
 set -euo pipefail
@@ -45,15 +53,20 @@ rm -rf "${state}"
 mkdir -p "${state}"
 truncate -s 16G "${state}/disk.raw"
 
-features="" toolkit=0 want_zfs=0 want_nvidia=0
+features="" toolkit=0 want_zfs=0 want_nvidia=0 want_sanoid=0
 IFS=, read -r -a sysexts <<< "${DOGFOOD_SYSEXT:-zfs}"
 for sysext in "${sysexts[@]}"; do
     case "${sysext}" in
         zfs) want_zfs=1 features="${features} zfs" ;;
         nvidia) want_nvidia=1 toolkit=1 features="${features} nvidia-open-595" ;;
-        *) echo "ERROR: DOGFOOD_SYSEXT must list zfs and/or nvidia, comma-separated" >&2; exit 1 ;;
+        sanoid) want_sanoid=1 features="${features} sanoid" ;;
+        *) echo "ERROR: DOGFOOD_SYSEXT must list zfs, nvidia and/or sanoid, comma-separated" >&2; exit 1 ;;
     esac
 done
+if [ "${want_sanoid}" = 1 ] && [ "${want_zfs}" = 0 ]; then
+    echo "ERROR: DOGFOOD_SYSEXT=sanoid needs zfs too (zfs,sanoid)" >&2
+    exit 1
+fi
 features="${features# }"
 
 export DOGFOOD_PORT="${DOGFOOD_PORT:-8765}"
@@ -111,6 +124,43 @@ if [ -e "/usr/lib/extension-release.d/extension-release.nvidia-open-595_${iv}" ]
     echo "PROBE nvidia-rejected=$(journalctl -k -b -o cat --no-pager | cat - /run/nvidia-helper.log | grep -ciE 'module verification failed|key was rejected|unsigned module|required key not available|unknown symbol')"
     echo "PROBE nouveau-blacklisted=$(modprobe -d "${kmods}" -c | grep -cx 'blacklist nouveau')"
 fi
+if [ -e "/usr/lib/extension-release.d/extension-release.sanoid_${iv}" ]; then
+    # A throwaway file-backed pool: sanoid.service (as the timer would start
+    # it) snapshots it with the shipped defaults, syncoid replicates it.
+    pool=/var/tmp/dogfood-pool.img mnt=/var/tmp/dogfood-pool
+    zpool destroy dogfood 2>/dev/null || true
+    rm -rf "${pool}" "${mnt}" /etc/sanoid/sanoid.conf /var/cache/sanoid
+    truncate -s 256M "${pool}"
+    zpool create -f -m "${mnt}" dogfood "${pool}"
+    zfs create dogfood/src
+    echo dogfood-data > "${mnt}/src/file"
+    mkdir -p /etc/sanoid
+    printf '[dogfood/src]\n\tuse_template = dogfood\n\n[template_dogfood]\n\tfrequently = 0\n\thourly = 2\n\tdaily = 1\n\tmonthly = 0\n\tyearly = 0\n\tautosnap = yes\n\tautoprune = yes\n' \
+        > /etc/sanoid/sanoid.conf
+    echo "PROBE sanoid-timer=$(systemctl is-enabled sanoid.timer 2>&1) $(systemctl is-active sanoid.timer 2>&1)"
+    systemctl start sanoid.service || true
+    echo "PROBE sanoid=$(systemctl show -P Result sanoid.service) defaults=$(readlink /etc/sanoid/sanoid.defaults.conf) snaps=$(zfs list -H -t snapshot -o name -r dogfood/src | grep -c '@autosnap_')"
+    journalctl -b -o cat --no-pager -u sanoid.service | tail -n 5 | sed 's/^/PROBE-LOG sanoid: /'
+    rc=0; syncoid dogfood/src dogfood/dst > /run/syncoid.log 2>&1 || rc=$?
+    echo "PROBE syncoid=${rc} copy=$(cat "${mnt}/dst/file" 2>/dev/null) missing-helpers=$(grep -cE '(mbuffer|pv) not available' /run/syncoid.log)"
+    tail -n 5 /run/syncoid.log | sed 's/^/PROBE-LOG syncoid: /'
+    # Result= is also "success" for a unit that never ran, so make pruning
+    # delete something: let the run that sanoid.service pulled in finish, then
+    # stop keeping hourlies. The hourly must go and the daily must stay.
+    snaps() { zfs list -H -t snapshot -o name -r dogfood/src | grep -c "@autosnap_.*_$1\$"; }
+    systemctl start sanoid-prune.service || true
+    before="$(snaps hourly),$(snaps daily)"
+    sed -i 's/hourly = 2/hourly = 0/' /etc/sanoid/sanoid.conf
+    sleep 2
+    systemctl start sanoid-prune.service || true
+    echo "PROBE sanoid-prune=$(systemctl show -P Result sanoid-prune.service) hourly,daily=${before}->$(snaps hourly),$(snaps daily)"
+    journalctl -b -o cat --no-pager -u sanoid-prune.service | tail -n 5 | sed 's/^/PROBE-LOG sanoid-prune: /'
+    zpool destroy dogfood
+    rm -rf "${pool}" "${mnt}" /etc/sanoid/sanoid.conf
+    # As an operator would; the next boot must start it. Without a config
+    # sanoid.service skips itself (ConditionFileNotEmpty=), so it cannot fail.
+    systemctl enable sanoid.timer 2>/dev/null
+fi
 EOF
 
 cat > "${state}/update.probe" <<'EOF'
@@ -154,6 +204,12 @@ sysext_active() {
         grep -q "PROBE zfs=active" "${log}"
         grep -q "PROBE zfs-module=loaded load=success" "${log}"
     fi
+    if [ "${want_sanoid}" = 1 ]; then
+        grep -Eq "PROBE sanoid-timer=(disabled inactive|enabled active)" "${log}"
+        grep -Eq "PROBE sanoid=success defaults=/usr/share/sanoid/sanoid.defaults.conf snaps=[1-9]" "${log}"
+        grep -q "PROBE syncoid=0 copy=dogfood-data missing-helpers=0" "${log}"
+        grep -q "PROBE sanoid-prune=success hourly,daily=1,1->0,1" "${log}"
+    fi
     [ "${want_nvidia}" = 1 ] || return 0
     grep -q "PROBE nvidia-driver=${v} image=${v} file=nvidia-open-595_${v}.raw guard=active load=exec-condition" "${log}"
     grep -q "PROBE nvidia-sig=sha512 sha512 sha512 sha512 " "${log}"
@@ -196,6 +252,15 @@ grep -q "PROBE os=bluefin-server ${new_ver}" "${state}/4-updated.log"
 sysext_active "${new_ver}" "${state}/4-updated.log"
 grep -q "PROBE health=active active bless=good" "${state}/4-updated.log"
 grep -q 'PROBE identity=ok hostname=dogfood-renamed static=dogfood-renamed ' "${state}/4-updated.log"
+if [ "${want_sanoid}" = 1 ]; then
+    grep -q "PROBE sanoid-timer=disabled inactive" "${state}/4-updated.log"
+    echo "==> reboot the updated disk: the sanoid.timer enabled last boot must run"
+    DOGFOOD_BOOT=disk run "${next}" "${state}/disk.probe" | tee "${state}/4-rebooted.log"
+    grep -q "PROBE os=bluefin-server ${new_ver}" "${state}/4-rebooted.log"
+    grep -q "PROBE sanoid-timer=enabled active" "${state}/4-rebooted.log"
+    sysext_active "${new_ver}" "${state}/4-rebooted.log"
+    grep -q "PROBE health=active active bless=clean" "${state}/4-rebooted.log"
+fi
 [ -n "${broken}" ] || { echo "PASS: installed, updated A->B and booted ${new_ver} with the ${features} sysext(s)"; exit 0; }
 
 # shellcheck disable=SC2012 # release file names have no odd characters

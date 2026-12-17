@@ -112,7 +112,7 @@ def test_the_sysext_choices_map_to_features_sysupdate_actually_defines() -> None
     # A feature with no .feature file is silently never enabled, so the update
     # would quietly ship without the sysext the run is meant to prove.
     features = set(re.findall(r'features="\$\{features\} ([a-z0-9.-]+)"', TEXT))
-    assert features == {"zfs", "nvidia-open-595"}
+    assert features == {"zfs", "nvidia-open-595", "sanoid"}
     for feature in features:
         assert (SYSUPDATE_D / f"{feature}.feature").is_file(), f"no {feature}.feature in files/os/sysupdate.d"
 
@@ -144,8 +144,16 @@ def test_the_counted_deadline_message_is_the_one_the_deadline_logs() -> None:
 def test_an_unknown_sysext_is_refused_before_anything_boots(tmp_path: Path) -> None:
     result = run(tmp_path, DOGFOOD_SYSEXT="bogus")
     assert result.returncode != 0
-    assert "DOGFOOD_SYSEXT must list zfs and/or nvidia" in result.stderr
+    assert "DOGFOOD_SYSEXT must list zfs, nvidia and/or sanoid" in result.stderr
     assert not (tmp_path / "state" / "install.probe").exists()
+
+
+def test_sanoid_without_zfs_is_refused_before_anything_boots(tmp_path: Path) -> None:
+    # sanoid drives zfs/zpool; without the zfs feature its probe never runs and
+    # the check would pass without proving anything about sanoid.
+    result = run(tmp_path, DOGFOOD_SYSEXT="sanoid")
+    assert result.returncode != 0
+    assert "DOGFOOD_SYSEXT=sanoid needs zfs too" in result.stderr
 
 
 def test_a_sysext_list_with_one_bad_entry_is_refused(tmp_path: Path) -> None:
@@ -153,7 +161,7 @@ def test_a_sysext_list_with_one_bad_entry_is_refused(tmp_path: Path) -> None:
     # silently dropped, which would run the check without that sysext.
     result = run(tmp_path, DOGFOOD_SYSEXT="zfs,nvidai")
     assert result.returncode != 0
-    assert "DOGFOOD_SYSEXT must list zfs and/or nvidia" in result.stderr
+    assert "DOGFOOD_SYSEXT must list zfs, nvidia and/or sanoid" in result.stderr
 
 
 def test_the_image_directory_is_required(tmp_path: Path) -> None:

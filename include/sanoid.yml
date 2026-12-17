@@ -1,0 +1,23 @@
+# Single source of truth for the sanoid/syncoid version axis.
+#
+# sanoid is pure Perl and ships as an opt-in systemd-sysext with the two CPAN
+# modules it needs that FSDK lacks; the base image provides Perl itself. Upstream
+# publishes no checksums, so elements/zfs/sanoid.bst fetches the release tag
+# with git and its `ref:` reads both sanoid atoms;
+# .github/scripts/track-binaries.py moves them together. The other sources are
+# tarballs whose sha256 sits next to their url, and are bumped by hand.
+#
+#   %{sanoid-version}    upstream release (tag v<version>)
+#   %{sanoid-commit}     the commit that tag points to
+#   %{mbuffer-version}   mbuffer, optional syncoid helper    20261024
+#   %{pv-version}        pv, optional syncoid helper         1.12.7
+#
+# Included by:
+#   elements/zfs/sanoid.bst       -> release tag and commit
+#   elements/zfs/syncoid-helpers.bst -> mbuffer and pv tarball URLs
+#   elements/oci/sanoid-sysext.bst -> sysext asset name
+variables:
+  sanoid-version: "2.3.0"
+  sanoid-commit: "8d4abf14b2bf8d6b98fc8e163fa9895486e8cdeb"
+  mbuffer-version: "20261024"
+  pv-version: "1.12.7"

@@ -1,0 +1,5 @@
+# sanoid does nothing without /etc/sanoid/sanoid.conf. An operator writes it
+# and then runs `systemctl enable --now sanoid.timer`.
+disable sanoid.timer
+disable sanoid.service
+disable sanoid-prune.service

@@ -33,7 +33,8 @@ description: |
     efi-keys/                              Secure Boot enrollment payloads
     zfs_<ver>.raw.zst, kubestellar_<ver>.raw.zst, kubeadm_<ver>.raw.zst,
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
-    nvidia-open-595_<ver>.raw.zst          opt-in sysexts locked to this image version
+    nvidia-open-595_<ver>.raw.zst, sanoid_<ver>.raw.zst
+                                           opt-in sysexts locked to this image version
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
                                            opt-in rootless host engine sysexts
     nspawn-org_<ver>.raw.zst, tailscale_<ver>.raw.zst, netbird_<ver>.raw.zst
@@ -129,6 +130,9 @@ build-depends:
 - filename: oci/netbird-sysext.bst
   config:
     location: /sysext/netbird
+- filename: oci/sanoid-sysext.bst
+  config:
+    location: /sysext/sanoid
 
 variables:
   image-name: bluefin-server_%{image-version}
@@ -313,6 +317,7 @@ config:
     set -eu
     cp /sysext/k0s/k0s-*.raw.zst /sysext/kubestellar/kubestellar_%{image-version}.raw.zst \
        /sysext/zfs/zfs_%{image-version}.raw.zst \
+       /sysext/sanoid/sanoid_%{image-version}.raw.zst \
        /sysext/kubeadm/kubeadm_%{image-version}.raw.zst \
        /sysext/homelab/homelab_%{image-version}.raw.zst \
        /sysext/argo-workflows/argo-workflows_%{image-version}.raw.zst \

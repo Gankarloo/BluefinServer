@@ -343,6 +343,16 @@ build-nvidia-container-toolkit-sysext:
 export-nvidia-container-toolkit-sysext: build-nvidia-container-toolkit-sysext
     just _export-sysext-element nvidia-container-toolkit-sysext nvidia-container-toolkit-
 
+# Build the sanoid/syncoid systemd-sysext (locked to one image version).
+[group('sysext')]
+build-sanoid-sysext:
+    just bst build oci/sanoid-sysext.bst
+
+# Export the sanoid sysext + SHA256SUMS to dist/sysext/.
+[group('sysext')]
+export-sanoid-sysext: build-sanoid-sysext
+    just _export-sysext-element sanoid-sysext sanoid_
+
 # Build the Tailscale systemd-sysext (locked to one image version).
 [group('sysext')]
 build-tailscale-sysext:

@@ -272,7 +272,10 @@ rollback the driver sysext for the booted version must be merged with its
 units skipped (no GPU in QEMU), `bluefin-sysext-modules nvidia` must load the
 signed modules as far as the driver's `No NVIDIA GPU found`, and the toolkit
 must be fetched and merged. `DOGFOOD_SYSEXT=zfs,nvidia` enables both features
-and asserts both sets, with the `zfs` module loaded.
+and asserts both sets, with the `zfs` module loaded. `DOGFOOD_SYSEXT=zfs,sanoid`
+adds the `sanoid` feature: on each updated boot `sanoid.service` must snapshot a
+file-backed pool, `syncoid` must replicate it and `sanoid-prune.service` must
+delete an expired snapshot.
 `just dogfood-install <next-dir> <broken-dir>` runs the whole sequence.
 `DOGFOOD_BROKEN=slot` (default) corrupts the updated usr slot, so the initrd
 fails. `DOGFOOD_BROKEN=unit` adds a unit that fails on `<broken-dir>`'s version
