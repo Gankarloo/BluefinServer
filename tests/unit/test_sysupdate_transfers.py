@@ -49,7 +49,7 @@ COMPONENTS = {
     },
 }
 
-RELEASE_FEED = "https://github.com/projectbluefin/server/releases/latest/download/"
+RELEASE_FEED = "https://github.com/Gankarloo/BluefinServer/releases/latest/download/"
 
 
 def transfer_paths() -> list[Path]:

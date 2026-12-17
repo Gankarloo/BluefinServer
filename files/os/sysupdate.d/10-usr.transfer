@@ -3,7 +3,7 @@ ProtectVersion=%A
 
 [Source]
 Type=url-file
-Path=https://github.com/projectbluefin/server/releases/latest/download/
+Path=https://github.com/Gankarloo/BluefinServer/releases/latest/download/
 MatchPattern=bluefin-server_@v_@u.usr.raw
 
 [Target]
