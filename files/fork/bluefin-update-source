@@ -1,0 +1,251 @@
+#!/usr/bin/bash
+# bluefin-update-source — choose where systemd-sysupdate takes releases from:
+# the official Bluefin Server releases or this fork's (fork-only tool).
+#
+#   bluefin-update-source status     the chosen source and what it needs
+#   bluefin-update-source official   take updates from the official releases
+#   bluefin-update-source fork       take updates from the fork's releases
+#   bluefin-update-source image      back to the address the booted image ships
+#   bluefin-update-source apply      (boot) write the overrides for the choice
+#
+# A choice is kept in /etc/bluefin/update-source, so it survives updates and
+# a switch to an image that does not ship this tool (the official one): that
+# directory also holds a copy of this script, both public signing keyrings
+# and both Secure Boot DB certificates. On every boot,
+# bluefin-update-source.service (in /etc/systemd/system) runs `apply`, which
+# writes each transfer of the booted image to /run/sysupdate*.d with its
+# [Source] Path= pointing at the chosen releases. Being regenerated from
+# /usr/lib on every boot, the overrides never go stale; a transfer in
+# /etc/sysupdate*.d (an operator's own override) still wins.
+#
+# Trust: /etc/systemd/import-pubring.pgp is set to both keyrings, so either
+# source's SHA256SUMS.gpg verifies. Booting a source's UKI also needs its DB
+# certificate in the firmware db; a machine enrolled from a fork installer
+# has both, and `status` checks it. Versions only move forward: a switch
+# takes effect at the chosen source's next release that is newer than the
+# booted one.
+#
+# Test overrides: BLUEFIN_UPDATE_SOURCE_ROOT (a directory used as /),
+# BLUEFIN_UPDATE_SOURCE_SHIPPED (the image's copy of the keys),
+# BLUEFIN_EFIVARS, SYSTEMCTL.
+
+set -euo pipefail
+export LC_ALL=C
+
+PROG="${0##*/}"
+root="${BLUEFIN_UPDATE_SOURCE_ROOT:-}"
+efivars="${BLUEFIN_EFIVARS:-/sys/firmware/efi/efivars}"
+systemctl="${SYSTEMCTL:-systemctl}"
+
+OFFICIAL_URL=https://github.com/projectbluefin/server/releases/latest/download/
+FORK_URL=https://github.com/Gankarloo/BluefinServer/releases/latest/download/
+
+state="${root}/etc/bluefin/update-source"
+shipped="${BLUEFIN_UPDATE_SOURCE_SHIPPED:-${root}/usr/share/bluefin/update-source}"
+keyring="${root}/etc/systemd/import-pubring.pgp"
+unit=bluefin-update-source.service
+unit_file="${root}/etc/systemd/system/${unit}"
+MARK="# Written by bluefin-update-source; regenerated on every boot."
+GLOBAL=8be4df61-93ca-11d2-aa0d-00e098032b8c
+DB=d719b2cb-3d3a-4596-a3bc-dad00e67656f
+
+die() { echo "${PROG}: $*" >&2; exit 1; }
+warn() { echo "${PROG}: warning: $*" >&2; }
+
+url_of() { case "$1" in official) echo "${OFFICIAL_URL}" ;; fork) echo "${FORK_URL}" ;; esac; }
+chosen() { [ -s "${state}/source" ] && cat "${state}/source" || echo image; }
+sum() { sha256sum < "$1" | cut -d' ' -f1; }
+
+# ours <file>: a transfer this tool wrote (its first line is the mark).
+ours() { local line; [ -f "$1" ] && IFS= read -r line < "$1" && [ "${line}" = "${MARK}" ]; }
+
+# The sysupdate directories of the booted image: sysupdate.d and the
+# component ones (sysupdate.<component>.d).
+transfer_dirs() {
+    local d
+    for d in "${root}"/usr/lib/sysupdate.d "${root}"/usr/lib/sysupdate.*.d; do
+        [ -d "${d}" ] && echo "${d##*/}"
+    done
+    return 0
+}
+
+# Remove the overrides this tool wrote, and only those.
+clear_overrides() {
+    local d f
+    while IFS= read -r d; do
+        for f in "${root}/run/${d}"/*.transfer; do
+            if ours "${f}"; then rm -f "${f}"; fi
+        done
+    done < <(transfer_dirs)
+    return 0
+}
+
+apply() {
+    local source url d f name n=0
+    source="$(chosen)"
+    clear_overrides
+    [ "${source}" = image ] && { echo "${PROG}: image default, no overrides"; return 0; }
+    url="$(url_of "${source}")"
+    [ -n "${url}" ] || die "unknown source '${source}' in ${state}/source"
+    while IFS= read -r d; do
+        for f in "${root}/usr/lib/${d}"/*.transfer; do
+            [ -f "${f}" ] || continue
+            name="${f##*/}"
+            # An operator's own override wins anyway; leave it alone.
+            [ -e "${root}/etc/${d}/${name}" ] && continue
+            grep -q '^Path=https://github.com/[^/]*/[^/]*/releases/latest/download/$' "${f}" || continue
+            mkdir -p "${root}/run/${d}"
+            { echo "${MARK}"
+              sed '/^\[Source\]/,/^\[/ s|^Path=https://github.com/[^/]*/[^/]*/releases/latest/download/$|Path='"${url}"'|' "${f}"
+            } > "${root}/run/${d}/${name}.tmp"
+            mv "${root}/run/${d}/${name}.tmp" "${root}/run/${d}/${name}"
+            n=$((n + 1))
+        done
+    done < <(transfer_dirs)
+    echo "${PROG}: ${n} transfers take updates from ${source} (${url})"
+}
+
+# Keep the keyrings, certificates and this script in /etc: on an image
+# without this tool, they are what switching back uses.
+install_state() {
+    local f
+    mkdir -p "${state}"
+    if [ -d "${shipped}" ]; then
+        for f in official.pgp fork.pgp official-db.der fork-db.der bluefin-update-source.service; do
+            install -m 0644 "${shipped}/${f}" "${state}/${f}"
+        done
+    fi
+    for f in official.pgp fork.pgp; do
+        [ -s "${state}/${f}" ] || die "no ${f} in ${shipped} or ${state}: run this once on a fork image"
+    done
+    [ "$0" -ef "${state}/bluefin-update-source" ] \
+        || install -m 0755 "$0" "${state}/bluefin-update-source"
+}
+
+trusts_both() { [ -s "${keyring}" ] && [ "$(sum "${keyring}")" = "$(cat "${state}/official.pgp" "${state}/fork.pgp" | sha256sum | cut -d' ' -f1)" ]; }
+
+set_keyring() {
+    if [ -e "${keyring}" ] && ! trusts_both && [ ! -e "${state}/keyring-ours" ]; then
+        die "${keyring} exists and is not ours; move it away first (it overrides the image's keyring)"
+    fi
+    mkdir -p "${keyring%/*}"
+    cat "${state}/official.pgp" "${state}/fork.pgp" > "${keyring}.tmp"
+    chmod 0644 "${keyring}.tmp"
+    mv "${keyring}.tmp" "${keyring}"
+    touch "${state}/keyring-ours"
+}
+
+# hex_bytes <file>: " xx xx ... " so a byte string only matches on byte boundaries.
+hex_bytes() { printf ' %s ' "$(od -An -v -tx1 "$1" 2>/dev/null | tr -s ' \n' '  ')" | tr -s ' '; }
+
+# secure_boot: on or off; db_trusts <source>: the firmware db holds that
+# source's DB certificate (0), does not (1), or cannot be read (2).
+secure_boot() {
+    local sb
+    sb="$(od -An -tu1 -j4 -N1 "${efivars}/SecureBoot-${GLOBAL}" 2>/dev/null | tr -d ' ')" || true
+    [ "${sb}" = 1 ] && echo on || echo off
+}
+db_trusts() {
+    local cert="${state}/$1-db.der" der db
+    [ -s "${cert}" ] || cert="${shipped}/$1-db.der"
+    [ -s "${cert}" ] && [ -r "${efivars}/db-${DB}" ] || return 2
+    der="$(hex_bytes "${cert}")"
+    db="$(hex_bytes "${efivars}/db-${DB}")"
+    [[ "${db}" == *"${der}"* ]]
+}
+
+check_target() {
+    local source="$1" rc=0
+    if [ "$(secure_boot)" = on ]; then
+        db_trusts "${source}" || rc=$?
+        case "${rc}" in
+            0) ;;
+            1) warn "Secure Boot is on and the firmware db lacks the ${source} DB certificate:" \
+                    "its releases would install but not boot (boot counting rolls back)." \
+                    "Enroll from a fork installer, whose db trusts both sources." ;;
+            *) warn "could not check the firmware db for the ${source} DB certificate" ;;
+        esac
+    fi
+    # Official releases ship no sanoid image (yet): with the feature on,
+    # sysupdate holds every one of them back, without a word.
+    if [ "${source}" = official ] \
+        && grep -rqsx 'Enabled=\(true\|yes\|1\|on\)' "${root}/etc/sysupdate.d/sanoid.feature.d"; then
+        warn "the sanoid feature is enabled, and official releases ship no sanoid image:" \
+            "sysupdate will hold every official release back. Disable it to follow them:" \
+            "rm /etc/sysupdate.d/sanoid.feature.d/enable.conf"
+    fi
+    return 0
+}
+
+choose() {
+    local source="$1"
+    [ "$(id -u)" = 0 ] || [ -n "${root}" ] || die "run as root"
+    install_state
+    set_keyring
+    install -D -m 0644 "${state}/bluefin-update-source.service" "${unit_file}"
+    echo "${source}" > "${state}/source"
+    if [ -z "${root}" ] || [ -n "${SYSTEMCTL:-}" ]; then
+        "${systemctl}" daemon-reload
+        "${systemctl}" enable --quiet "${unit}"
+    fi
+    apply
+    check_target "${source}"
+    echo "${PROG}: check what is offered with: systemd-sysupdate list"
+}
+
+back_to_image() {
+    [ "$(id -u)" = 0 ] || [ -n "${root}" ] || die "run as root"
+    rm -f "${state}/source"
+    clear_overrides
+    if [ -e "${state}/keyring-ours" ]; then
+        trusts_both && rm -f "${keyring}"
+        rm -f "${state}/keyring-ours"
+    fi
+    if [ -e "${unit_file}" ]; then
+        if [ -z "${root}" ] || [ -n "${SYSTEMCTL:-}" ]; then
+            "${systemctl}" disable --quiet "${unit}" || true
+        fi
+        rm -f "${unit_file}"
+        if [ -z "${root}" ] || [ -n "${SYSTEMCTL:-}" ]; then "${systemctl}" daemon-reload; fi
+    fi
+    echo "${PROG}: updates come from the address the booted image ships"
+    [ -x "${state}/bluefin-update-source" ] && echo "${PROG}: to switch again: ${state}/bluefin-update-source official|fork"
+    return 0
+}
+
+status() {
+    local source d f n=0 s sb
+    source="$(chosen)"
+    echo "source: ${source}${source:+ $(url_of "${source}")}"
+    while IFS= read -r d; do
+        for f in "${root}/run/${d}"/*.transfer; do
+            if ours "${f}"; then n=$((n + 1)); fi
+        done
+    done < <(transfer_dirs)
+    echo "overrides: ${n} in /run/sysupdate*.d"
+    if [ -e "${keyring}" ]; then
+        if [ -s "${state}/official.pgp" ] && trusts_both; then echo "keyring: official and fork (${keyring})"
+        else echo "keyring: ${keyring} (an operator override, not this tool's)"; fi
+    else
+        echo "keyring: the image's only (/usr/lib/systemd/import-pubring.pgp)"
+    fi
+    sb="$(secure_boot)"
+    echo "secure boot: ${sb}"
+    if [ "${sb}" = on ]; then
+        for s in official fork; do
+            local rc=0
+            db_trusts "${s}" || rc=$?
+            case "${rc}" in 0) echo "  db trusts ${s}: yes" ;; 1) echo "  db trusts ${s}: no" ;; *) echo "  db trusts ${s}: unknown" ;; esac
+        done
+    fi
+    return 0
+}
+
+case "${1:-status}" in
+    status) status ;;
+    official|fork) choose "$1" ;;
+    image) back_to_image ;;
+    apply) apply ;;
+    -h|--help) sed -n '2,8s/^# \{0,1\}//p' "$0" ;;
+    *) echo "usage: ${PROG} status|official|fork|image|apply" >&2; exit 2 ;;
+esac

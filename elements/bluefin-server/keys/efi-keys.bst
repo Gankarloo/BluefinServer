@@ -4,12 +4,20 @@ description: |
   systemd-boot's `secure-boot-enroll` writes into firmware in setup mode.
   Mirrors freedesktop-sdk's components/_private/efi-keys.bst with our keys.
 
+  Fork: db also holds the official Bluefin Server DB certificate
+  (files/fork/official-db.crt), so a machine enrolled from a fork installer
+  boots both the fork's UKIs and the official ones (bluefin-update-source).
+
 build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 - freedesktop-sdk.bst:components/openssl.bst
 - freedesktop-sdk.bst:components/_private/sbsigntools.bst
 - bluefin-server/keys/secure-boot-keys.bst
+
+sources:
+- kind: local
+  path: files/fork/official-db.crt
 
 variables:
   efi-keys-owner: 6f1b0fe2-3c2a-4f2e-9f0a-b1e5e7a5e000
@@ -23,6 +31,9 @@ config:
       openssl x509 -inform pem -outform der -in /boot-keys/${k}.crt -out ${k}.der
       sbsiglist --owner '%{efi-keys-owner}' --type x509 --output ${k}.esl ${k}.der
     done
+    openssl x509 -inform pem -outform der -in official-db.crt -out official-db.der
+    sbsiglist --owner '%{efi-keys-owner}' --type x509 --output official-db.esl official-db.der
+    cat official-db.esl >> DB.esl
     # 0x27 = NON_VOLATILE|BOOTSERVICE_ACCESS|RUNTIME_ACCESS, no APPEND_WRITE:
     # systemd-boot writes these with 0x27, so an append-flagged 0x67 makes the
     # firmware hash mismatch the signed digest and refuse the enroll (#612).

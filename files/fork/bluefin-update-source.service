@@ -1,0 +1,16 @@
+# Installed in /etc/systemd/system by bluefin-update-source, so it outlives
+# a switch to an image that does not ship the tool.
+[Unit]
+Description=Point systemd-sysupdate at the Chosen Release Source
+Documentation=file:/etc/bluefin/update-source/bluefin-update-source
+After=local-fs.target
+Before=systemd-sysupdate.service bluefin-diskless-update-check.service
+ConditionPathExists=/etc/bluefin/update-source/source
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /etc/bluefin/update-source/bluefin-update-source apply
+
+[Install]
+WantedBy=multi-user.target

@@ -48,6 +48,9 @@ depends:
   # Public keyring for verifying SHA256SUMS manifests from GitHub Releases
   - bluefin-server/os-sysupdate-keys.bst
 
+  # Fork only: switch updates between the official and the fork's releases
+  - bluefin-server/os-fork-update-source.bst
+
   # First-Boot Credentials Provisioning
   - bluefin-server/os-creds-prov.bst
 
